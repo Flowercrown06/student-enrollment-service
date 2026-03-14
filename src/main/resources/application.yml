@@ -1,0 +1,32 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://my-java-task-db-gultajguliyeva2-7c72.f.aivencloud.com:15160/defaultdb?sslmode=require
+    username: avnadmin
+    password: AVNS_ybP1-he7rqK6uCVD9Ev
+    driver-class-name: org.postgresql.Driver
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: gultajguliyeva2@gmail.com
+    password: ucey lmec enhh yutr
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  security:
+    user:
+      name: admin
+      password: admin123
+
+server:
+  port: 8080
