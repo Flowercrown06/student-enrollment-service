@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class StudentRequest {
+public class RegisterRequest {
 
     @NotBlank(message = "First name is required")
     private String name;

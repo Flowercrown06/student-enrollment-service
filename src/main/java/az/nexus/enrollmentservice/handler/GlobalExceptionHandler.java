@@ -1,5 +1,6 @@
-package az.nexus.enrollmentservice.exception;
+package az.nexus.enrollmentservice.handler;
 
+import az.nexus.enrollmentservice.exception.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,31 +15,39 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // 404
+    // 404 - Resurs tapılmadıqda (Məsələn: Səhv Student ID)
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorDetails> handleResourceNotFound(ResourceNotFoundException ex, WebRequest request) {
         return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
-    //  409
+    // 409
     @ExceptionHandler(EmailAlreadyExistsException.class)
     public ResponseEntity<ErrorDetails> handleEmailExists(EmailAlreadyExistsException ex, WebRequest request) {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
-    // 401 -> Login məlumatları səhv olduqda
+    // 401 - Login məlumatları (Email və ya Şifrə) səhv olduqda
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ErrorDetails> handleInvalidCredentials(InvalidCredentialsException ex, WebRequest request) {
         return buildResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
     }
 
-    // 400 -> Qeydiyyat və digər biznes məntiqi xətaları
+    // Biznes Məntiqi Xətaları (403, 409 və 400 ssenariləri)
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<ErrorDetails> handleRegistrationException(RegistrationException ex, WebRequest request) {
-        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+        HttpStatus status = HttpStatus.BAD_REQUEST; // Susmaya görə 400
+
+        if (ex.getMessage().contains("Exam not passed")) {
+            status = HttpStatus.FORBIDDEN; // 403
+        } else if (ex.getMessage().contains("QR already exists")) {
+            status = HttpStatus.CONFLICT;  // 409
+        }
+
+        return buildResponse(status, ex.getMessage(), request);
     }
 
-    //  Validasiya xətaaları
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Object> handleValidationErrors(MethodArgumentNotValidException ex) {
         Map<String, String> errors = new HashMap<>();
@@ -54,10 +63,9 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
     }
 
-    // 500 -> Gözlənilməyən digər bütün xətalar
-    @ExceptionHandler(Exception.class)
+     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorDetails> handleGlobalException(Exception ex, WebRequest request) {
-        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request);
+         return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred on the server", request);
     }
 
      private ResponseEntity<ErrorDetails> buildResponse(HttpStatus status, String message, WebRequest request) {

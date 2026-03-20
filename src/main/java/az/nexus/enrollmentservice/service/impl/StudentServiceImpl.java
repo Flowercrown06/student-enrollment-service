@@ -2,7 +2,7 @@ package az.nexus.enrollmentservice.service.impl;
 
 import az.nexus.enrollmentservice.dto.request.ExamResultRequest;
 import az.nexus.enrollmentservice.dto.request.LoginRequest;
-import az.nexus.enrollmentservice.dto.request.StudentRequest;
+import az.nexus.enrollmentservice.dto.request.RegisterRequest;
 import az.nexus.enrollmentservice.dto.response.LoginResponse;
 import az.nexus.enrollmentservice.dto.response.StudentResponse;
 import az.nexus.enrollmentservice.dto.response.StudentResultsResponse;
@@ -17,17 +17,17 @@ import az.nexus.enrollmentservice.mapper.StudentMapper;
 import az.nexus.enrollmentservice.repository.StudentRepository;
 import az.nexus.enrollmentservice.service.StudentService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class StudentServiceImpl implements StudentService {
 
     private final StudentRepository studentRepository;
@@ -37,17 +37,21 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional
-    public StudentResponse register(StudentRequest request) {
+    public StudentResponse register(RegisterRequest request) {
+        log.info("Registration attempt for email: {}", request.getEmail());
         studentRepository.findByEmail(request.getEmail())
                 .ifPresent(s -> {
+                    log.warn("Registration failed: Email {} already exists", request.getEmail());
                     throw new EmailAlreadyExistsException("This email is already registered: " + request.getEmail());
                 });
 
         Student student = studentMapper.toEntity(request);
         student.setPassword(passwordEncoder.encode(request.getPassword()));
 
-        return studentMapper.toResponse(studentRepository.save(student));
-    }
+        Student savedStudent = studentRepository.save(student);
+        log.info("Student registered successfully with ID: {}", savedStudent.getId());
+
+        return studentMapper.toResponse(savedStudent);    }
 
     @Override
     public LoginResponse login(LoginRequest request) {
@@ -70,7 +74,12 @@ public class StudentServiceImpl implements StudentService {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException ("Student not found"));
 
-         boolean isPassed;
+
+        if (student.getFirstExam() != null) {
+            throw new RegistrationException("First exam result already exists for this student.");
+        }
+
+        boolean isPassed;
         isPassed= request.getResult() >= 50;
 
         FirstExam exam = FirstExam.builder()
@@ -87,38 +96,49 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional
-    public ResponseEntity<?> registerForSecondExam(LoginRequest request) {
-         Optional<Student> studentOpt = studentRepository.findByEmail(request.getEmail());
-        if (studentOpt.isEmpty() || !passwordEncoder.matches(request.getPassword(), studentOpt.get().getPassword())) {
-            return ResponseEntity.status(401).body("Invalid credentials");
-        }
+    public String registerForSecondExam(LoginRequest request) {
+        log.info("Second exam registration request received for student: {}", request.getEmail());
 
-        Student student = studentOpt.get();
+         Student student = studentRepository.findByEmail(request.getEmail())
+                .orElseThrow(() -> new InvalidCredentialsException("Invalid credentials"));
+
+        if (!passwordEncoder.matches(request.getPassword(), student.getPassword())) {
+            log.error("Authentication failed for: {}", request.getEmail());
+            throw new InvalidCredentialsException("Invalid credentials");
+        }
 
          if (student.getFirstExam() == null || !student.getFirstExam().getPass()) {
-            return ResponseEntity.status(403).body("Exam not passed");
+            log.warn("Student {} tried to register without passing the first exam", student.getId());
+            throw new RegistrationException("Exam not passed");
         }
 
-         if (student.getFirstExam().getSecondExamQrUrl() != null) {
-            return ResponseEntity.status(409).body("QR already exists");
+
+        if (student.getFirstExam().getSecondExamQrUrl() != null) {
+            log.warn("Duplicate registration attempt for student ID: {}", student.getId());
+            throw new RegistrationException("QR already exists");
         }
 
-         String qrCodeUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=Student-" + student.getId();
 
-         student.getFirstExam().setSecondExamQrUrl(qrCodeUrl);
+        String qrCodeUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=Student-" + student.getId();
+        student.getFirstExam().setSecondExamQrUrl(qrCodeUrl);
 
-         SecondExam secondExam = SecondExam.builder()
+        SecondExam secondExam = SecondExam.builder()
                 .student(student)
                 .result(0)
                 .pass(false)
                 .build();
         student.setSecondExam(secondExam);
-
         studentRepository.save(student);
 
-         sendQrEmail(student.getEmail(), qrCodeUrl);
+        try {
+            sendQrEmail(student.getEmail(), qrCodeUrl);
+            log.info("QR Email sent successfully to: {}", student.getEmail());
+        } catch (Exception e) {
+            log.error("Failed to send email: {}", e.getMessage());
+            throw new RegistrationException("Email service failed. Registration rolled back.");
+        }
 
-        return ResponseEntity.status(200).body("Registration successful. QR code sent to email.");
+        return "Registration successful. Your QR code has been sent to your email.";
     }
 
     private void sendQrEmail(String toEmail, String qrUrl) {
